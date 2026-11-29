@@ -29,11 +29,19 @@ npx skills add muze589/muze-image --skill muze-image -g -a claude-code
 
 ## 第一次使用
 
-装好后直接告诉 Codex 或 Claude Code 你的接口地址和密钥，例如：
+装好后对 Codex 或 Claude Code 说一句：
 
-> 我的图片接口地址是 https://example.com ，密钥是 sk-xxxx ，帮我配置好，然后画一只在窗台上晒太阳的橘猫
+> 帮我配置 muze-image
 
-它会测试连接并把配置保存到 `~/.muze-image/config.json`（仅本人可读）。之后直接说要画什么就行。
+它会给你一条命令。在你自己的终端里运行，按提示输入接口地址和密钥：
+
+```
+接口地址：https://example.com
+密钥（输入时不显示）：
+连接正常，配置已保存到 ~/.muze-image/config.json，模型 gpt-image-2
+```
+
+密钥由你自己输入，不经过 AI，也不要把它发到对话里。配置只需要做一次，之后直接说要画什么就行。
 
 ## 要求
 

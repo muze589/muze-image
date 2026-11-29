@@ -3,7 +3,7 @@
 
 生成：generate_image.py --prompt-file prompt.txt --size 1536x1024 --out assets/hero.png
 改图：generate_image.py --prompt-file prompt.txt --image a.png --image b.jpg --out out/
-配置：generate_image.py --save-config --base-url https://example.com --api-key sk-xxx
+配置：generate_image.py --save-config（由用户在自己的终端里运行，按提示输入接口地址和密钥）
 
 配置读取顺序：环境变量 MUZE_IMAGE_BASE_URL / MUZE_IMAGE_API_KEY / MUZE_IMAGE_MODEL，
 其次是 ~/.muze-image/config.json 里的 base_url / api_key / model。
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import getpass
 import json
 import os
 import struct
@@ -54,8 +55,8 @@ def load_config() -> dict[str, str]:
         "model": os.environ.get("MUZE_IMAGE_MODEL") or saved.get("model") or DEFAULT_MODEL,
     }
     if not config["base_url"] or not config["api_key"]:
-        fail(EXIT_CONFIG, "还没有配置接口地址和密钥。向用户要到后运行："
-                          "generate_image.py --save-config --base-url <地址> --api-key <密钥>")
+        fail(EXIT_CONFIG, "还没有配置接口地址和密钥。请用户在自己的终端里运行下面这条命令，按提示输入"
+                          f"（不要让用户把密钥发到对话里）：\npython3 \"{Path(__file__).resolve()}\" --save-config")
     return config
 
 
@@ -80,20 +81,23 @@ def call(config: dict[str, str], path: str, body: bytes | None, content_type: st
         fail(EXIT_TEMPORARY, f"请求失败：{exc}")
 
 
-def save_config(args: argparse.Namespace) -> None:
-    if not args.base_url or not args.api_key:
-        fail(EXIT_USAGE, "--save-config 需要同时给出 --base-url 和 --api-key")
-    config = {"base_url": normalize_base_url(args.base_url), "api_key": args.api_key.strip()}
-    if args.model:
-        config["model"] = args.model
+def save_config() -> None:
+    # 密钥只从键盘输入，不走命令行参数和管道：这样它不会经过代用户操作的 AI。
+    if not sys.stdin.isatty():
+        fail(EXIT_CONFIG, "这条命令要由用户在自己的终端里运行、亲手输入密钥。把完整命令发给用户，不要替他运行。")
+    config = {"base_url": normalize_base_url(input("接口地址：")), "api_key": getpass.getpass("密钥（输入时不显示）：").strip()}
+    if not config["base_url"] or not config["api_key"]:
+        fail(EXIT_USAGE, "接口地址和密钥都要填。")
     # 先测试连接，地址或密钥不对时不保存。
     models = call(config, "/v1/models", None, "", 30).get("data") or []
     names = sorted(str(item.get("id")) for item in models if "image" in str(item.get("id")))
+    if names and DEFAULT_MODEL not in names:
+        print("这个密钥能用的图片模型：" + "、".join(names))
+        config["model"] = input("用哪一个：").strip()
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8")
     os.chmod(CONFIG_PATH, 0o600)
-    print(f"连接正常，配置已保存到 {CONFIG_PATH}")
-    print("可用的图片模型：" + ("、".join(names) if names else "接口没有列出，使用默认的 " + DEFAULT_MODEL))
+    print(f"连接正常，配置已保存到 {CONFIG_PATH}，模型 {config.get('model', DEFAULT_MODEL)}")
 
 
 def image_type(data: bytes) -> str | None:
@@ -149,13 +153,11 @@ def main() -> None:
     parser.add_argument("--model", help="模型名，默认取配置")
     parser.add_argument("--out", type=Path, default=Path("."), help="保存到的文件路径（如 assets/hero.png）或目录")
     parser.add_argument("--timeout", type=float, default=480, help="最长等待秒数，默认 480")
-    parser.add_argument("--save-config", action="store_true", help="保存接口地址和密钥并测试连接")
-    parser.add_argument("--base-url", help="配合 --save-config")
-    parser.add_argument("--api-key", help="配合 --save-config")
+    parser.add_argument("--save-config", action="store_true", help="由用户在终端里输入接口地址和密钥，测试连接后保存")
     args = parser.parse_args()
 
     if args.save_config:
-        save_config(args)
+        save_config()
         return
     if bool(args.prompt) == bool(args.prompt_file):
         fail(EXIT_USAGE, "提示词用第一个参数或 --prompt-file 给出，二选一")
